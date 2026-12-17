@@ -660,6 +660,8 @@ class ReceptorShareChecker(Checker):
 
     def applies(self, s, r):
         t = s.lower
+        if re.search(r"\b(median|mean|average) age\b", t):     # an age claim about a receptor group is the age checker's
+            return False
         return bool(s.numbers) and (any(re.search(p, t) for p in RECEPTORS.values()) or bool(re.search(TRIPLE_NEG, t)))
 
     def run(self, s, r):

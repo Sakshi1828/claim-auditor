@@ -7,6 +7,7 @@ import os
 import re
 import time
 
+from .group_guard import apply_group_guard
 from .checks import Result, SubCheck, check_sentence
 from .claims import Sentence, find_numbers, split_sentences
 from .adapt import activate
@@ -156,6 +157,12 @@ def run_audit(report_text: str, release: Release, compare: bool | None = None, s
                 res = merged
             elif eng is not None:
                 decided = "rules (the model's reading named fields that don't exist, so the engine was not used)"
+        # never judge a claim about a subgroup (stage III, over 60, lobular...) with numbers from the whole cohort
+        if not other:
+            before = res.verdict
+            res = apply_group_guard(s.text, res)
+            if res.verdict != before and decided:
+                decided = f"{decided}; group guard: the claim's group was not applied, so it can't be judged"
         # release-specific notes: renamed fields that were used, and data this release lacks
         used = [f for f in res.fields if f in rename]
         if used:

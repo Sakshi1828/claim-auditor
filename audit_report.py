@@ -19,6 +19,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+from auditor.pdftext import PdfError, read_report  # noqa: E402
 from auditor.audit import LABEL, final_verdict, plan_for, run_audit, to_shared_format, write_json  # noqa: E402
 from auditor.plain import plain_summary  # noqa: E402
 from auditor.impact import corrected_markdown  # noqa: E402
@@ -39,7 +40,7 @@ def cmd(path) -> str:
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("report", nargs="?", help="Markdown or text report (default: the practice brief)")
+    p.add_argument("report", nargs="?", help="Markdown, text or PDF report (default: the practice brief)")
     p.add_argument("--challenge", default=str(DEFAULT_CHALLENGE))
     p.add_argument("--release", default=None)
     p.add_argument("--out", default=str(HERE / "outputs" / "audit.json"))
@@ -70,8 +71,13 @@ def main(argv=None):
         print(f"Report not found: {report}", file=sys.stderr)
         sys.exit(2)
 
+    try:
+        report_text = read_report(report)       # .pdf is read through its text layer; anything else as text
+    except PdfError as e:
+        print(f"Could not read {report}: {e}", file=sys.stderr)
+        sys.exit(2)
     release = Release(a.release or challenge / "data/tcga-brca/raw", challenge / "data/tcga-brca/slide_manifest.csv")
-    audit = run_audit(report.read_text(encoding="utf-8"), release)
+    audit = run_audit(report_text, release)
 
     out = pathlib.Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -101,7 +107,7 @@ def main(argv=None):
         # Saturday's report may be about release A or the envelope's new release: check both, show what moves.
         env_rel = Release(opened_dir(challenge, a.envelope[0]) / "release", challenge / "data/tcga-brca/slide_manifest.csv",
                           name=f"envelope {a.envelope[0]}")
-        env_audit = run_audit(report.read_text(encoding="utf-8"), env_rel)
+        env_audit = run_audit(report_text, env_rel)
         env_out = out.with_name(out.stem + "_envelope_release.json")
         write_json(to_shared_format(env_audit), env_out)
         moved = [(x, y) for x, y in zip(audit["items"], env_audit["items"]) if x["tool_verdict"] != y["tool_verdict"]]

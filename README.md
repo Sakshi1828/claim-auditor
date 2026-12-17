@@ -16,7 +16,7 @@ the data and decides (see *Optional AI reading* below).
 > not about patients. Every verdict is flagged for human review until a person confirms it.
 
 ## Setup (about 5 minutes)
-Needs **Python 3.10 or newer** and git. Only `pandas`, `jsonschema` and `cryptography`: no Streamlit, no API keys
+Needs **Python 3.10 or newer** and git. Only `pandas`, `jsonschema`, `cryptography` and `pypdf`: no Streamlit, no API keys
 needed, and no internet after fetching. Only the optional AI reading needs a key and internet. Every command below runs from **one folder that holds both repos**:
 ```
 your-folder/
@@ -79,8 +79,9 @@ If port 8501 is busy (another app, or a second copy of this one), pick another p
 python claim-auditor/app.py --port 8502
 ```
 The app has three steps, shown at the top: **Load → Review → Decide**.
-1. **Load.** *Use the practice report*, paste a report, open a sealed envelope, or *Upload a file*: `.md`, `.txt`, or a
-   **findings `.json`**. A JSON file can be this app's own export (`audit.json`: each finding's `claim_text` is read),
+1. **Load.** *Use the practice report*, paste a report, open a sealed envelope, or *Upload a file*: **`.pdf`**, `.md`,
+   `.txt`, or a **findings `.json`**. A PDF's text is read word for word (see *PDF reports* below), shown in the box so
+   you can check it, and then checked like any report. A JSON file can be this app's own export (`audit.json`: each finding's `claim_text` is read),
    a `claims` / `findings` / `items` list whose entries are sentences or have a `text` / `claim` / `claim_text` field,
    or a single `report` / `text` field. The claims are loaded word for word and checked like any report. A sample file is
    in `tests/sample_findings.json`. Then press *Check every claim*. If a key is set, you can also tick *Also read claims with AI*.
@@ -99,6 +100,9 @@ python claim-auditor/audit_report.py
 ```
 ```bash
 python claim-auditor/audit_report.py path/to/report.md
+```
+```bash
+python claim-auditor/audit_report.py path/to/report.pdf
 ```
 ```bash
 python claim-auditor/audit_report.py --envelope 07 amber falcon river quartz
@@ -139,6 +143,40 @@ python claim-auditor/tests/test_llm.py
 ```bash
 python claim-auditor/tests/test_releases.py
 ```
+Two more packs cover PDF reports and the group guard (both described below):
+```bash
+python claim-auditor/tests/test_pdf.py
+```
+```bash
+python claim-auditor/tests/test_groups.py
+```
+
+## PDF reports
+Upload a `.pdf` in the app or pass one to the command line. Only the PDF's text layer is read (with `pypdf`), and the
+claims keep their exact words:
+- Two-column pages are read column by column.
+- Paragraphs are found from the spacing between lines, and larger type is treated as a heading.
+- Lines are joined back into sentences, including across column and page breaks.
+- Page numbers, running headers and footers, and the references section are left out.
+- A hyphen at a line end is settled from how the word is written elsewhere in the document ("sub-type" becomes
+  "subtype", but "basal-like" stays "basal-like").
+
+`tests/test_pdf.py` checks a 4-page PDF with all of these, built by `tools/make_test_pdf.py`, against the same report as
+text: same paragraphs, same claims, same verdicts. Before release, two-column justified PDFs of all 8 Markdown test
+reports (printed by a web browser) also gave exactly the same claims and verdicts as the originals.
+
+**Not supported:** scanned PDFs (pictures of pages) have no text to read, and the tool says so; there is no OCR.
+Tables and figure captions are read as plain text, so a claim made only inside a table may be missed.
+
+## Group guard: never judge a subgroup claim with whole-cohort numbers
+A claim such as *"TP53 is mutated in about a third of stage III tumors"* is about stage III tumors only. Before this
+guard, a check that couldn't narrow to stage III counted all tumors and could return **supported**, which is a false
+verdict. Now every claim's group is compared with what the check actually counted. The groups covered are stage,
+grade, histology, metastasis, menopause, race, sex, age limits, lymph-node status, subtype, receptor and
+hormone-receptor status, mutation carriers and treatment. If the check didn't apply the group, the claim becomes
+**insufficient evidence**, names the group (*"Can't check for stage III…"*), and keeps the whole-cohort number as
+context only. Groups the tool can apply, such as PAM50 subtypes, ER/PR/HER2 status and triple-negative, are still
+judged. `tests/test_groups.py` covers 29 claims, and none of the 116 sentences in the regression tests changed verdict.
 
 ## Required outputs
 | Output | Where |
@@ -241,6 +279,8 @@ in `tests/independent_answers.py`.
 | [pandas](https://pandas.pydata.org) (with numpy) | Counting and joining the release files | BSD-3-Clause (numpy: BSD-3-Clause) |
 | [jsonschema](https://github.com/python-jsonschema/jsonschema) | The organizers' `format/validate.py` | MIT |
 | [cryptography](https://cryptography.io) | The organizers' `envelopes/unseal.py` | Apache-2.0 or BSD-3-Clause |
+| [pypdf](https://github.com/py-pdf/pypdf) | Reading the text of PDF reports | BSD-3-Clause |
+| [fpdf2](https://github.com/py-pdf/fpdf2) (development only, not in `requirements.txt`) | Rebuilding the test PDF with `tools/make_test_pdf.py` | LGPL-3.0 |
 | Organizers' challenge repo (`fetch.py`, `unseal.py`, `make_release.py`, `validate.py`) | Run unchanged, not copied | See the challenge repo |
 
 Everything else (the checkers, the engine, the app and the tests) is our own code. By default no AI model, API key or

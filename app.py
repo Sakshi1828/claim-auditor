@@ -27,6 +27,7 @@ from auditor.plain import plain_markdown, plain_summary  # noqa: E402
 from auditor.envelope import opened_dir, unseal  # noqa: E402
 from auditor.adapt import fingerprint  # noqa: E402
 from auditor.llm import LLMClient  # noqa: E402
+from auditor.pdftext import PdfError, pdf_to_text  # noqa: E402
 from auditor.release import Release  # noqa: E402
 
 CHALLENGE = HERE.parent / "oncosys-hackathon-challenge"
@@ -181,6 +182,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"paths": [str(OUT / x) for x in ("audit.json", "audit_full.json", "decision_summary.md",
                                                                     "corrected_report.md")],
                                    "validator": (check.stdout + check.stderr).strip(), "shared": shared})
+            if self.path == "/api/pdf":       # a PDF report: read its text layer, then it is checked like pasted text
+                import base64
+                try:
+                    text, info = pdf_to_text(base64.b64decode(body.get("data", ""), validate=True))
+                except PdfError as e:
+                    return self._json({"error": str(e)}, 400)
+                except ValueError:
+                    return self._json({"error": "The upload was damaged. Try again."}, 400)
+                return self._json({"text": text, "info": info})
             if self.path == "/api/unseal":
                 num, words = str(body.get("number", "")).strip(), str(body.get("words", "")).split()
                 r = unseal(CHALLENGE, num, words, capture=True)

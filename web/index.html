@@ -802,8 +802,8 @@ svg.foot-ic{width:18px;height:18px;flex:none}
     <div>
       <button class="opt" id="btnPractice"><span class="ic" aria-hidden="true">★</span><span><b>Use the practice report</b><span>The organizers' practice brief, with one supported, one wrong and one uncheckable claim.</span></span></button>
       <label class="opt" style="cursor:pointer;margin:0 0 8px;border:1px solid var(--line);background:var(--paper)">
-        <span class="ic" aria-hidden="true">⇪</span><span><b style="color:var(--ink)">Upload a file</b><span>.md, .txt, or a findings .json</span></span>
-        <input type="file" id="file" accept=".md,.txt,.markdown,.json,application/json"></label>
+        <span class="ic" aria-hidden="true">⇪</span><span><b style="color:var(--ink)">Upload a file</b><span>.pdf, .md, .txt, or a findings .json</span></span>
+        <input type="file" id="file" accept=".pdf,application/pdf,.md,.txt,.markdown,.json,application/json"></label>
       <details class="env card" style="box-shadow:none">
         <summary>Open a sealed envelope (judging)</summary>
         <div class="row" style="margin-top:10px">
@@ -1006,7 +1006,22 @@ function findingsToReport(data){
   const title = data && !Array.isArray(data) && (data.title || (data.question && !data.findings ? data.question : ""));
   return (title ? `# ${title}\n\n` : "# Claims from a findings file\n\n") + claims.join("\n\n") + "\n";
 }
-$("#file").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => {
+$("#file").onchange = e => { const f = e.target.files[0]; if (!f) return;
+  if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") {   // PDF: the server reads its text layer
+    status(`Reading ${f.name}…`, true);
+    f.arrayBuffer().then(buf => { let bin = ""; const u = new Uint8Array(buf);
+      for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+      return fetch("/api/pdf", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({data: btoa(bin)})}); })
+      .then(r => r.json()).then(j => {
+        if (j.error) { status(`Could not read ${f.name}: ${j.error}`); return; }
+        $("#report").value = j.text;
+        status(`Loaded ${f.name}: ${j.info.pages} ${j.info.pages === 1 ? "page" : "pages"} read`
+          + (j.info.references_dropped ? ", references section left out" : "")
+          + ". Check the text below, then press Check every claim."); updateGuide(); })
+      .catch(err => status(`Could not read ${f.name}: ${err}`));
+    e.target.value = ""; return;
+  }
+  f.text().then(t => {
   if (/\.json$/i.test(f.name) || /^\s*[\[{]/.test(t) && f.type === "application/json") {
     let rep = null;
     try { rep = findingsToReport(JSON.parse(t)); } catch (err) { status(`Could not read ${f.name}: it is not valid JSON.`); return; }
